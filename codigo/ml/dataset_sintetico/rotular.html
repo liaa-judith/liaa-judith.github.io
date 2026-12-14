@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rotular fotos do test_real</title>
+<style>
+  :root { --bg:#f1f0e9; --card:#f9f9f4; --ink:#12202a; --mut:#5a6670; --line:#d9d8cf; --acc:#3d6ea5; --warn:#b8641d; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#12202a; --card:#1e3040; --ink:#f4f1ea; --mut:#aab4bb; --line:#2c3d4b; --acc:#7fb0e6; --warn:#e8832a; } }
+  * { box-sizing: border-box }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 "Segoe UI", system-ui, sans-serif }
+  header { padding:14px 16px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; border-bottom:1px solid var(--line) }
+  h1 { font-size:18px; margin:0 8px 0 0 }
+  button { font:inherit; padding:8px 14px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--ink); cursor:pointer }
+  button.p { background:var(--acc); color:#fff; border-color:var(--acc) }
+  main { display:grid; grid-template-columns: 1fr 280px; gap:14px; padding:14px 16px }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr } }
+  #stage { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:8px; text-align:center; min-height:300px }
+  canvas { max-width:100%; max-height:74vh; cursor:crosshair; touch-action:none; border-radius:6px }
+  aside { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px; height:fit-content }
+  .cl { display:flex; align-items:center; gap:8px; padding:7px 10px; margin:4px 0; border-radius:8px; border:2px solid var(--line); cursor:pointer }
+  .cl.on { border-color:var(--acc); font-weight:600 }
+  .sw { width:14px; height:14px; border-radius:50% }
+  .k { font-family:Consolas, monospace; color:var(--mut); margin-left:auto }
+  .mut { color:var(--mut); font-size:14px }
+  #msg { color:var(--warn); font-weight:600 }
+  ul { padding-left:18px; margin:6px 0 }
+</style>
+</head>
+<body>
+<header>
+  <h1>Rotular fotos do test_real</h1>
+  <button class="p" id="abrir">1. Abrir a pasta test_real_para_rotular</button>
+  <button id="ant" disabled>← Anterior</button>
+  <button id="prox" disabled>Próxima →</button>
+  <span id="info" class="mut">Nenhuma pasta aberta.</span>
+  <span id="msg"></span>
+</header>
+<main>
+  <div id="stage"><canvas id="cv" width="800" height="500"></canvas></div>
+  <aside>
+    <strong>Produto da próxima caixa</strong>
+    <div id="classes"></div>
+    <p class="mut"><b>Como usar</b></p>
+    <ul class="mut">
+      <li>Arraste sobre a foto para desenhar uma caixa em volta de <b>cada</b> produto das 5 classes que aparecer, inclusive os de fundo.</li>
+      <li>Clique numa caixa para selecioná-la; tecle <b>1 a 5</b> para trocar o produto ou <b>Delete</b> para apagar.</li>
+      <li><b>→</b> ou <b>D</b> salva e vai para a próxima; <b>←</b> ou <b>A</b> volta.</li>
+      <li>Foto sem nenhum desses produtos: só avance (fica salva sem caixas).</li>
+      <li>Produto cortado na borda: marque só a parte visível.</li>
+    </ul>
+    <p class="mut" id="resumo"></p>
+  </aside>
+</main>
+<script>
+// A ORDEM abaixo é a mesma do gerar_cenas.py (pastas em ordem alfabética): 0..4
+const CLASSES = ['agua_mineral_500ml', 'amendoim_japones', 'biscoito_oreo', 'coca_cola_lata', 'fandangos_90g'];
+const CORES = ['#2f9de0', '#e0b02f', '#6a7bd8', '#d83a3a', '#2fae6e'];
+let raiz = null, fotos = [], idx = 0, img = null, caixas = [], sel = -1, cls = 0, arrasto = null, sujo = false, feitas = 0;
+const cv = document.getElementById('cv'), cx = cv.getContext('2d');
+const $ = id => document.getElementById(id);
+
+function montaClasses() {
+  $('classes').innerHTML = CLASSES.map((n, i) => `<div class="cl ${i === cls ? 'on' : ''}" data-i="${i}"><span class="sw" style="background:${CORES[i]}"></span>${n}<span class="k">${i + 1}</span></div>`).join('');
+  document.querySelectorAll('.cl').forEach(el => el.onclick = () => { mudaClasse(+el.dataset.i); });
+}
+function mudaClasse(i) {
+  cls = i;
+  if (sel >= 0) { caixas[sel].c = i; sujo = true; }
+  montaClasses(); desenha();
+}
+function msg(t) { $('msg').textContent = t || ''; if (t) setTimeout(() => { if ($('msg').textContent === t) $('msg').textContent = ''; }, 2500); }
+
+async function* varre(dir, caminho = '') {
+  for await (const [nome, h] of dir.entries()) {
+    if (h.kind === 'directory') yield* varre(h, caminho + nome + '/');
+    else if (/\.(jpe?g|png|webp)$/i.test(nome)) yield { dir, nome, caminho: caminho + nome };
+  }
+}
+$('abrir').onclick = async () => {
+  if (!window.showDirectoryPicker) { msg('Use o Microsoft Edge ou o Chrome.'); return; }
+  try { raiz = await window.showDirectoryPicker({ mode: 'readwrite' }); } catch (e) { return; }
+  fotos = [];
+  for await (const f of varre(raiz)) fotos.push(f);
+  fotos.sort((a, b) => a.caminho.localeCompare(b.caminho));
+  if (!fotos.length) { msg('Não achei fotos nessa pasta.'); return; }
+  $('ant').disabled = $('prox').disabled = false;
+  await vai(0, false);
+};
+
+async function txtDe(f) { return f.nome.replace(/\.[^.]+$/, '.txt'); }
+async function carregaCaixas(f) {
+  caixas = [];
+  try {
+    const fh = await f.dir.getFileHandle(await txtDe(f));
+    const t = await (await fh.getFile()).text();
+    for (const l of t.split('\n')) {
+      const p = l.trim().split(/\s+/).map(Number);
+      if (p.length === 5 && p.every(Number.isFinite)) {
+        const [c, x, y, w, h] = p;
+        caixas.push({ c, x: (x - w / 2) * img.naturalWidth, y: (y - h / 2) * img.naturalHeight, w: w * img.naturalWidth, h: h * img.naturalHeight });
+      }
+    }
+  } catch (e) { /* ainda sem rótulo */ }
+}
+async function salva() {
+  if (!fotos.length || !img) return;
+  const f = fotos[idx], W = img.naturalWidth, H = img.naturalHeight;
+  const linhas = caixas.map(b => {
+    const x0 = Math.max(0, b.x), y0 = Math.max(0, b.y), x1 = Math.min(W, b.x + b.w), y1 = Math.min(H, b.y + b.h);
+    return `${b.c} ${((x0 + x1) / 2 / W).toFixed(6)} ${((y0 + y1) / 2 / H).toFixed(6)} ${((x1 - x0) / W).toFixed(6)} ${((y1 - y0) / H).toFixed(6)}`;
+  });
+  const fh = await f.dir.getFileHandle(await txtDe(f), { create: true });
+  const w = await fh.createWritable(); await w.write(linhas.join('\n') + (linhas.length ? '\n' : '')); await w.close();
+  feitasSet.add(idx); sujo = false; resumo();
+}
+const feitasSet = new Set();
+async function vai(i, grava = true) {
+  if (grava) await salva(); else feitasSet.clear();
+  idx = (i + fotos.length) % fotos.length; sel = -1;
+  const f = fotos[idx], file = await (await f.dir.getFileHandle(f.nome)).getFile();
+  const url = URL.createObjectURL(file);
+  img = await new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = url; });
+  cv.width = img.naturalWidth; cv.height = img.naturalHeight;
+  await carregaCaixas(f);
+  const prod = CLASSES.findIndex(n => f.caminho.includes(n)); if (prod >= 0) cls = prod;
+  sujo = false; montaClasses(); desenha(); resumo();
+  $('info').textContent = `Foto ${idx + 1} de ${fotos.length} · ${f.caminho}`;
+}
+function resumo() {
+  $('resumo').textContent = `Nesta foto: ${caixas.length} caixa(s). Fotos salvas nesta sessão: ${feitasSet.size}.`;
+}
+function desenha() {
+  if (!img) return;
+  cx.drawImage(img, 0, 0);
+  const lw = Math.max(3, img.naturalWidth / 300);
+  caixas.forEach((b, i) => {
+    cx.lineWidth = i === sel ? lw * 1.8 : lw; cx.strokeStyle = CORES[b.c] || '#fff'; cx.strokeRect(b.x, b.y, b.w, b.h);
+    cx.font = `${lw * 6}px sans-serif`; cx.fillStyle = CORES[b.c] || '#fff';
+    cx.fillText(CLASSES[b.c] || b.c, b.x + 4, Math.max(lw * 6, b.y - 6));
+  });
+  if (arrasto) { cx.lineWidth = lw; cx.setLineDash([12, 8]); cx.strokeStyle = CORES[cls]; cx.strokeRect(arrasto.x, arrasto.y, arrasto.w, arrasto.h); cx.setLineDash([]); }
+}
+function pos(e) {
+  const r = cv.getBoundingClientRect();
+  return { x: (e.clientX - r.left) * cv.width / r.width, y: (e.clientY - r.top) * cv.height / r.height };
+}
+cv.onpointerdown = e => {
+  if (!img) return;
+  const p = pos(e); cv.setPointerCapture(e.pointerId);
+  arrasto = { x0: p.x, y0: p.y, x: p.x, y: p.y, w: 0, h: 0 };
+};
+cv.onpointermove = e => {
+  if (!arrasto) return;
+  const p = pos(e);
+  arrasto.x = Math.min(p.x, arrasto.x0); arrasto.y = Math.min(p.y, arrasto.y0);
+  arrasto.w = Math.abs(p.x - arrasto.x0); arrasto.h = Math.abs(p.y - arrasto.y0); desenha();
+};
+cv.onpointerup = e => {
+  if (!arrasto) return;
+  const a = arrasto; arrasto = null;
+  if (a.w > 12 && a.h > 12) { caixas.push({ c: cls, x: a.x, y: a.y, w: a.w, h: a.h }); sel = caixas.length - 1; sujo = true; }
+  else { const p = pos(e); sel = -1; for (let i = caixas.length - 1; i >= 0; i--) { const b = caixas[i]; if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) { sel = i; cls = b.c; montaClasses(); break; } } }
+  desenha(); resumo();
+};
+document.addEventListener('keydown', e => {
+  if (!img) return;
+  if (e.key >= '1' && e.key <= '5') mudaClasse(+e.key - 1);
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && sel >= 0) { caixas.splice(sel, 1); sel = -1; sujo = true; desenha(); resumo(); }
+  else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') vai(idx + 1);
+  else if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') vai(idx - 1);
+  else if (e.key === 's' && e.ctrlKey) { e.preventDefault(); salva().then(() => msg('Salvo.')); }
+});
+$('prox').onclick = () => vai(idx + 1);
+$('ant').onclick = () => vai(idx - 1);
+montaClasses();
+</script>
+</body>
+</html>

@@ -12,3 +12,10 @@ Site: https://liaa-judith.github.io
 
 - Demonstração: https://liaa-judith.github.io/demo/index.html#/demo
 - O que foi feito e o que falta: [PROXIMOS_PASSOS.md](PROXIMOS_PASSOS.md)
+
+## Conteúdo do repositório
+
+- `dataset/`: 497 fotos originais dos 5 produtos (ainda sem caixas) e as fotos separadas para o teste real
+- `codigo/`: API (FastAPI), site (React), câmera da loja e scripts do dataset
+- `modelo/`: pesos YOLOv8 treinados (4 classes)
+- `demo/`: demonstração navegável
