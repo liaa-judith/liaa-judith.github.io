@@ -8,10 +8,9 @@ Reconhecimento por visão computacional (YOLOv8) dos produtos retirados da prate
 
 Site: https://liaa-judith.github.io
 
-## Situação atual
+## Demonstração
 
-- Demonstração: https://liaa-judith.github.io/demo/index.html#/demo
-- O que foi feito e o que falta: [PROXIMOS_PASSOS.md](PROXIMOS_PASSOS.md)
+https://liaa-judith.github.io/demo/index.html#/demo
 
 ## Conteúdo do repositório
 
